@@ -1,1 +1,9 @@
+# Local variants of the pipeline, which may hold workspace-specific paths
 pipeline_local.yml
+pipeline-ci.yml
+
+# Python
+__pycache__/
+.pytest_cache/
+.venv/
+.env-*/
