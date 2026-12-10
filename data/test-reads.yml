@@ -1,0 +1,9 @@
+$schema: https://azuremlschemas.azureedge.net/latest/data.schema.json
+name: genomics_test_reads
+version: 1
+type: uri_folder
+description: >-
+  Tiny paired-end SARS-CoV-2 data for smoke tests: the same 100 read pairs
+  as two samples, one with _R1/_R2 and one with _1/_2 file naming.
+  From nf-core/test-datasets (MIT licence).
+path: ../test-data/reads
