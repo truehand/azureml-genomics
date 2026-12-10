@@ -1,4 +1,8 @@
 $schema: https://azuremlschemas.azureedge.net/latest/environment.schema.json
-name: fastqc-env
+name: fastqc
+version: 1
+description: FastQC 0.13.0 (bioconda) on Azure ML's Ubuntu 24.04 base image.
+tags:
+  fastqc: 0.13.0
 build:
-  path: ./
+  path: .

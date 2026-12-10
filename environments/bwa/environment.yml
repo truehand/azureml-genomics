@@ -1,4 +1,9 @@
 $schema: https://azuremlschemas.azureedge.net/latest/environment.schema.json
-name: bwa-env
+name: bwa
+version: 1
+description: BWA 0.7.19 and samtools 1.25 (bioconda) on Azure ML's Ubuntu 24.04 base image.
+tags:
+  bwa: 0.7.19
+  samtools: "1.25"
 build:
-  path: ./
+  path: .

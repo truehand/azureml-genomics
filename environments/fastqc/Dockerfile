@@ -1,27 +1,31 @@
-FROM mcr.microsoft.com/azureml/openmpi4.1.0-ubuntu22.04
+# Azure ML environment "fastqc": FastQC and its Java runtime, pinned in conda.yml.
+#
+# The base image is Azure ML's maintained Ubuntu 24.04 image. Its date tag is
+# pinned so that a rebuild starts from the same OS layer; move it forward on
+# purpose (and bump the environment version) when you want OS updates.
+# Available tags: https://mcr.microsoft.com/v2/azureml/openmpi5.0-ubuntu24.04/tags/list
+FROM mcr.microsoft.com/azureml/openmpi5.0-ubuntu24.04:20261209.v2
 
-ENV AZUREML_CONDA_ENVIRONMENT_PATH /azureml-envs/tensorflow-2.7
-# Create conda environment
-RUN conda create -p $AZUREML_CONDA_ENVIRONMENT_PATH \
-    python=3.8 pip=20.2.4
+# micromamba is a single static binary that installs conda packages. Using it,
+# rather than the image's own conda, keeps the build independent of Anaconda's
+# default channels and their terms of service.
+ARG MICROMAMBA_VERSION=2.10.0-0
+ARG MICROMAMBA_SHA256=701f39c06f8e6a670a0e186c8479b9e5c0502a2f0cda6cef65d83bdd2875e8bd
+ADD https://github.com/mamba-org/micromamba-releases/releases/download/${MICROMAMBA_VERSION}/micromamba-linux-64 /usr/local/bin/micromamba
+RUN echo "${MICROMAMBA_SHA256}  /usr/local/bin/micromamba" | sha256sum --check - \
+    && chmod 755 /usr/local/bin/micromamba
 
-# Prepend path to AzureML conda environment
-ENV PATH $AZUREML_CONDA_ENVIRONMENT_PATH/bin:$PATH
+# Azure ML's own images use this variable to name the job's Python environment.
+ENV AZUREML_CONDA_ENVIRONMENT_PATH=/azureml-envs/fastqc
+ENV MAMBA_ROOT_PREFIX=/opt/micromamba
 
-# Install pip dependencies
-RUN pip install --use-feature=2020-resolver \
-                                          'azureml-core' \
-                                          'azureml-defaults' \
-                                          'azureml-mlflow' \
-                                          'azureml-telemetry' \
-                                          'debugpy'
-                          
-# This is needed for mpi to locate libpython
-ENV LD_LIBRARY_PATH $AZUREML_CONDA_ENVIRONMENT_PATH/lib:$LD_LIBRARY_PATH
-RUN echo "nameserver 8.8.8.8" | tee /etc/resolv.conf > /dev/null
-RUN apt-get install -y apt-transport-https ca-certificates libffi7
-RUN apt-get update
-# create man folder for jre
-RUN mkdir -p /usr/share/man/man1
-RUN apt-get install -y default-jre
-RUN apt-get install -y fastqc
+COPY conda.yml /tmp/conda.yml
+RUN micromamba create --yes --prefix "$AZUREML_CONDA_ENVIRONMENT_PATH" --file /tmp/conda.yml \
+    && micromamba clean --all --yes \
+    && rm /tmp/conda.yml
+
+# Put the environment first on PATH so jobs use its python, fastqc and java.
+ENV PATH=$AZUREML_CONDA_ENVIRONMENT_PATH/bin:$PATH
+
+# Fail the build early if a tool is missing.
+RUN fastqc --version
