@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Run by hand from the Actions tab; with run_on_azure ticked it also runs the
+  # pipeline on the test data in your workspace (see "Azure smoke test" below).
+  workflow_dispatch:
+    inputs:
+      run_on_azure:
+        description: Run the pipeline on the test data in Azure ML
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  # Unit tests, plus an end-to-end run of each entry script with the real tools,
+  # inside the same pinned conda environments the Docker images are built from.
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        environment: [bwa, fastqc]
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: mamba-org/setup-micromamba@v3
+        with:
+          environment-file: environments/${{ matrix.environment }}/conda.yml
+          create-args: pytest pyyaml
+          cache-environment: true
+      - run: pytest -v
+
+  # Validates every Azure ML YAML file with the Azure ML SDK v2, offline.
+  validate-yaml:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install azure-ai-ml pytest pyyaml
+      - run: pytest -v tests/test_azureml_yaml.py
+
+  # Needs a workspace prepared once with scripts/setup.sh, a federated
+  # credential for this repository on an Entra ID app with access to it, and:
+  #   secrets: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
+  #   variables: AZURE_RESOURCE_GROUP, AZURE_ML_WORKSPACE
+  azure-smoke-test:
+    if: github.event_name == 'workflow_dispatch' && inputs.run_on_azure
+    needs: [test, validate-yaml]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      AZURE_ML_WORKSPACE: ${{ vars.AZURE_ML_WORKSPACE }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - run: az extension add --name ml --upgrade --yes
+      - run: scripts/setup.sh
+      # Test this commit's code, not the registered component versions: point
+      # each step at its component file, which Azure ML registers anonymously.
+      - name: Run the pipeline on the test data
+        run: |
+          sed -E 's#component: azureml:([a-z_]+):[0-9]+#component: ./components/\1.yml#' \
+            pipeline.yml > pipeline-ci.yml
+          name=$(az ml job create --file pipeline-ci.yml \
+            --resource-group "$AZURE_RESOURCE_GROUP" --workspace-name "$AZURE_ML_WORKSPACE" \
+            --set display_name="ci-${GITHUB_SHA::7}" --query name --output tsv)
+          az ml job stream --name "$name" \
+            --resource-group "$AZURE_RESOURCE_GROUP" --workspace-name "$AZURE_ML_WORKSPACE"
+          status=$(az ml job show --name "$name" \
+            --resource-group "$AZURE_RESOURCE_GROUP" --workspace-name "$AZURE_ML_WORKSPACE" \
+            --query status --output tsv)
+          echo "Pipeline job $name finished with status $status"
+          test "$status" = Completed
