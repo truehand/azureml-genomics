@@ -14,6 +14,11 @@
 # To create the resource group and workspace as well:
 #   export AZURE_LOCATION=westeurope
 #   scripts/setup.sh --create-workspace
+#
+# If your subscription has no quota for the cluster in
+# compute/genomics-cluster.yml, override its VM size, tier or node count
+# (only used when the cluster is created), for example:
+#   COMPUTE_SIZE=Standard_E4ads_v5 COMPUTE_TIER=dedicated scripts/setup.sh
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -36,9 +41,10 @@ fi
 # The value of a top-level key in one of our (simple) YAML files.
 yaml_value() { sed -n "s/^$1: *//p" "$2" | head -n 1; }
 
-# ensure <compute|environment|component|data> <yaml file>
+# ensure <compute|environment|component|data> <yaml file> [create options...]
 ensure() {
   local kind=$1 file=$2
+  shift 2
   local name version label
   name=$(yaml_value name "$file")
   version=$(yaml_value version "$file")
@@ -50,11 +56,15 @@ ensure() {
     echo "exists:   $label"
   else
     echo "creating: $label"
-    az ml "$kind" create --file "$file" "${workspace[@]}" --output none
+    az ml "$kind" create --file "$file" "${workspace[@]}" --output none "$@"
   fi
 }
 
-ensure compute compute/genomics-cluster.yml
+compute_overrides=()
+[[ -n "${COMPUTE_SIZE:-}" ]] && compute_overrides+=("size=$COMPUTE_SIZE")
+[[ -n "${COMPUTE_TIER:-}" ]] && compute_overrides+=("tier=$COMPUTE_TIER")
+[[ -n "${COMPUTE_MAX_INSTANCES:-}" ]] && compute_overrides+=("max_instances=$COMPUTE_MAX_INSTANCES")
+ensure compute compute/genomics-cluster.yml ${compute_overrides[@]+--set "${compute_overrides[@]}"}
 # Environments first: components refer to them. Azure ML builds each image the
 # first time a job uses it, so the first run takes longer than later ones.
 for file in environments/*/environment.yml; do ensure environment "$file"; done
