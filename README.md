@@ -105,10 +105,10 @@ little: the cluster uses low-priority nodes and scales to zero.
 The first run takes longer: Azure ML builds the two Docker images then, and
 reuses them afterwards.
 
-If the cluster can't get nodes, your subscription may have no low-priority
-quota for the Edsv5 VM family in that region. Request quota in the Azure
-portal, or edit `compute/genomics-cluster.yml` to use `tier: dedicated` or
-another VM size.
+Make sure your subscription has enough Azure ML vCPU quota in the region for
+the cluster in `compute/genomics-cluster.yml` (Standard_E8ds_v5, 8 vCPUs per
+node). To use another VM size, set `COMPUTE_SIZE` (and optionally
+`COMPUTE_TIER`) when you run `setup.sh`.
 
 ## Running on your own data and hg38
 
