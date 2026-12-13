@@ -1,0 +1,33 @@
+$schema: https://azuremlschemas.azureedge.net/latest/commandComponent.schema.json
+type: command
+
+name: bwa_index
+display_name: BWA Indexer
+version: 1
+description: >-
+  Builds a BWA index from a reference genome FASTA file (plain or gzipped).
+  The output folder holds the index files, named <index_prefix>.amb, .ann,
+  .bwt, .pac and .sa. For hg38 this takes about an hour and 5 GB of memory.
+
+inputs:
+  reference:
+    type: uri_file
+    mode: download
+    description: Reference genome, FASTA or FASTA.gz.
+  index_prefix:
+    type: string
+    default: genome
+    description: File name prefix for the index files, for example hg38.
+
+outputs:
+  index:
+    type: uri_folder
+    description: Folder with the BWA index.
+
+environment: azureml:bwa:1
+
+# Build the index on the node's local disk, then copy it to the output.
+command: >-
+  mkdir -p index &&
+  bwa index -p index/${{inputs.index_prefix}} ${{inputs.reference}} &&
+  cp index/* ${{outputs.index}}/

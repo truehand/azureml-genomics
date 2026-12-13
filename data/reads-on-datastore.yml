@@ -1,0 +1,11 @@
+$schema: https://azuremlschemas.azureedge.net/latest/data.schema.json
+# Example: register a folder of FASTQ files that is already in the workspace's
+# default blob datastore (here, genomics_data/). Change the path and run
+#   az ml data create -f data/reads-on-datastore.yml
+# Registering a new version later (version: 2) keeps a record of exactly which
+# data each pipeline run used.
+name: genomics_reads
+version: 1
+type: uri_folder
+description: Paired-end FASTQ files uploaded to the genomics_data/ folder of workspaceblobstore.
+path: azureml://datastores/workspaceblobstore/paths/genomics_data/

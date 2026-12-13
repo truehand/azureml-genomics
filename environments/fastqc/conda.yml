@@ -1,0 +1,17 @@
+# Software for the fastqc component.
+# Every tool is pinned, so rebuilding this environment gives the same software.
+# To upgrade a tool, change its pin here and bump `version` in environment.yml.
+name: fastqc
+channels:
+  - conda-forge
+  - bioconda
+  - nodefaults
+dependencies:
+  - python=3.11
+  - pip
+  - fastqc=0.13.0
+  - pip:
+      # Used by Azure ML's parallel job runtime (see Microsoft's parallel job
+      # examples), not by our scripts.
+      - azureml-core==1.61.0.post4
+      - azureml-dataset-runtime[fuse,pandas]==1.62.0.post1

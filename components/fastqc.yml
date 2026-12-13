@@ -1,0 +1,45 @@
+# Parallel component: Azure ML has no published JSON schema for this file type,
+# so there is no $schema line. `az ml component create` validates it.
+type: parallel
+
+name: fastqc
+display_name: FastQC
+version: 1
+description: >-
+  Runs FastQC on every FASTQ file in a folder, in parallel across the nodes of
+  the compute cluster, and writes one HTML report and one zip per file.
+
+inputs:
+  reads:
+    type: uri_folder
+    mode: ro_mount
+    description: Folder of FASTQ files.
+
+outputs:
+  reports:
+    type: uri_folder
+    description: <name>_fastqc.html and <name>_fastqc.zip for every FASTQ file.
+  manifest:
+    type: uri_file
+    description: One tab-separated row per input file saying what was done with it.
+
+input_data: ${{inputs.reads}}
+mini_batch_size: "1"            # one file per mini-batch
+resources:
+  instance_count: 1             # nodes; override per pipeline
+max_concurrency_per_instance: 4 # FastQC uses one CPU per file
+mini_batch_error_threshold: 0   # fail the step if any file still fails after its retries
+retry_settings:
+  max_retries: 2
+  timeout: 3600                 # seconds allowed for one file
+logging_level: INFO
+
+task:
+  type: run_function
+  code: ../src
+  entry_script: fastqc_parallel.py
+  environment: azureml:fastqc:1
+  program_arguments: >-
+    --output_folder ${{outputs.reports}}
+    --copy_logs_to_parent True
+  append_row_to: ${{outputs.manifest}}

@@ -1,0 +1,16 @@
+$schema: https://azuremlschemas.azureedge.net/latest/amlCompute.schema.json
+name: genomics-cluster
+type: amlcompute
+
+# 8 vCPUs, 64 GiB memory, 300 GiB local SSD: memory-optimised, like the
+# Standard_D13_v2 nodes used in 2023 (the Dv2 series retires on 1 May 2028).
+size: Standard_E8ds_v5
+
+# Low-priority nodes cost a fraction of dedicated ones but can be pre-empted;
+# Azure ML then retries the affected mini-batches. Use `dedicated` if your
+# subscription has no low-priority quota for this VM family.
+tier: low_priority
+
+min_instances: 0                  # scale to zero: no cost while idle
+max_instances: 4
+idle_time_before_scale_down: 600  # seconds

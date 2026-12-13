@@ -1,0 +1,8 @@
+$schema: https://azuremlschemas.azureedge.net/latest/data.schema.json
+name: sarscov2_reference
+version: 1
+type: uri_file
+description: >-
+  SARS-CoV-2 genome (isolate MT192765.1, 30 kb), gzipped FASTA.
+  From nf-core/test-datasets (MIT licence).
+path: ../test-data/reference/sarscov2.fa.gz

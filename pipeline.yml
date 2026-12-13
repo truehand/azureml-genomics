@@ -1,129 +1,63 @@
 $schema: https://azuremlschemas.azureedge.net/latest/pipelineJob.schema.json
 type: pipeline
 
-display_name: azureml-genomics-pipeline
-description: Genomics pipeline with parallel jobs
-tags:
-  tag: tagvalue
-  owner: mudogru
+display_name: genomics-qc-and-alignment
+experiment_name: azureml-genomics
+description: >-
+  FastQC on every FASTQ file, a BWA index of the reference genome, and BWA-MEM
+  alignment of every sample to a sorted, indexed BAM. By default it runs on the
+  small SARS-CoV-2 test data; see the README for running it on hg38 and your
+  own reads.
+
+inputs:
+  reads:
+    type: uri_folder
+    path: azureml:genomics_test_reads:1
+  reference:
+    type: uri_file
+    path: azureml:sarscov2_reference:1
+  index_prefix: sarscov2
+
+# No paths given: each run writes to its own folder on the workspace's default
+# datastore, so runs never overwrite each other.
+outputs:
+  qc_reports:
+    type: uri_folder
+  alignments:
+    type: uri_folder
 
 settings:
   default_compute: azureml:genomics-cluster
 
 jobs:
+  # Steps 1 and 2 have no dependency on each other, so they start together.
   seq_quality_control:
     type: parallel
-    compute: azureml:genomics-cluster
+    component: azureml:fastqc:1
     inputs:
-      input_folder: 
-        type: uri_folder
-        path: azureml://subscriptions/442d0207-a601-43dd-b9b8-xxxyyyzzz/resourcegroups/demo/workspaces/azureml-mutlu/datastores/workspaceblobstore/paths/genomics_data/
-        mode: ro_mount
+      reads: ${{parent.inputs.reads}}
     outputs:
-      output_folder:
-        type: uri_folder
-        path: azureml://subscriptions/442d0207-a601-43dd-b9b8-zzzyyyzzz/resourcegroups/demo/workspaces/azureml-mutlu/datastores/workspaceblobstore/paths/genomics_qc/
-        mode: rw_mount
-      output_files:
-        type: uri_file
-        mode: rw_mount
-
-    input_data: ${{inputs.input_folder}}
-    mini_batch_size: "1"
+      reports: ${{parent.outputs.qc_reports}}
     resources:
-        instance_count: 2
-    max_concurrency_per_instance: 2
+      instance_count: 1
 
-    logging_level: "DEBUG"
-    mini_batch_error_threshold: 1
-    retry_settings:
-      max_retries: 1
-      timeout: 1200
-
-    task:
-      type: run_function
-      code: "./script"
-      entry_script: fastqc_parallel.py
-      environment: azureml:fastqc:2
-
-      program_arguments: >-
-        --output_folder ${{outputs.output_folder}}
-        --model "none"
-        --error_threshold -1
-        --allowed_failed_percent 10
-        --task_overhead_timeout 1200
-        --progress_update_timeout 6000
-        --first_task_creation_timeout 600
-        --copy_logs_to_parent True
-        --resource_monitor_interval 20
-      append_row_to: ${{outputs.output_files}}
-
+  # Azure ML reuses this step's output when the reference, prefix and component
+  # are unchanged, so later runs against the same genome skip indexing.
   bwa_index:
     type: command
-    compute: azureml:genomics-cluster
-    component: azureml:component_bwa_indexer:3
+    component: azureml:bwa_index:1
     inputs:
-      ref_genome:
-        type: uri_file
-        path: azureml:hg38:1
-        mode: download
-    outputs:
-      ref_index_folder:
-        path: azureml://subscriptions/442d0207-a601-43dd-b9b8-xxxyyyzzz/resourcegroups/demo/workspaces/azureml-mutlu/datastores/workspaceblobstore/paths/ref_genome_index/
-        type: uri_folder
-        mode: rw_mount
+      reference: ${{parent.inputs.reference}}
+      index_prefix: ${{parent.inputs.index_prefix}}
 
   bwa:
-    display_name: BWA Alignment
     type: parallel
-    compute: azureml:genomics-cluster
+    display_name: BWA-MEM alignment
+    component: azureml:bwa_mem:1
     inputs:
-      input_folder: 
-        type: uri_folder
-        path: azureml://subscriptions/442d0207-a601-43dd-b9b8-xxxyyyzzz/resourcegroups/demo/workspaces/azureml-mutlu/datastores/workspaceblobstore/paths/genomics_data/
-        mode: ro_mount
-      index_folder:
-        path: ${{parent.jobs.bwa_index.outputs.ref_index_folder}}
-        type: uri_folder
-        mode: ro_mount
+      reads: ${{parent.inputs.reads}}
+      index: ${{parent.jobs.bwa_index.outputs.index}}
     outputs:
-      bwa_output_folder:
-        type: uri_folder
-        path: azureml://subscriptions/442d0207-a601-43dd-b9b8-xxxyyyzzz/resourcegroups/demo/workspaces/azureml-mutlu/datastores/workspaceblobstore/paths/genomics_output/
-        mode: rw_mount
-      output_files:
-        type: uri_file
-        mode: rw_mount
-
-    input_data: ${{inputs.input_folder}}
-    mini_batch_size: "1"
+      alignments: ${{parent.outputs.alignments}}
     resources:
-        instance_count: 4
-    max_concurrency_per_instance: 1
-
-    logging_level: "DEBUG"
-    mini_batch_error_threshold: 1
-
-    retry_settings:
-      max_retries: 1
-      timeout: 10800
-
-    task:
-      type: run_function
-      code: "./script"
-      entry_script: bwa_mem.py
-      environment: azureml:bwa:5
-      program_arguments: >-
-        --output_folder ${{outputs.bwa_output_folder}}
-        --ref_genome_index ${{inputs.index_folder}}
-        --cpu_threads 7
-        --model "none"
-        --error_threshold -1
-        --allowed_failed_percent 30
-        --task_overhead_timeout 9200
-        --progress_update_timeout 30000
-        --first_task_creation_timeout 600
-        --copy_logs_to_parent True
-        --resource_monitor_interval 150
-      append_row_to: ${{outputs.output_files}}
-
+      instance_count: 2

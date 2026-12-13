@@ -1,0 +1,60 @@
+# Parallel component: Azure ML has no published JSON schema for this file type,
+# so there is no $schema line. `az ml component create` validates it.
+type: parallel
+
+name: bwa_mem
+display_name: BWA-MEM alignment
+version: 1
+description: >-
+  Aligns every sample in a folder of FASTQ files with BWA-MEM and writes a
+  coordinate-sorted, indexed BAM plus a samtools flagstat report per sample.
+  Paired files are matched by name (<sample>_R1/_R2 or <sample>_1/_2);
+  other FASTQ files are aligned as single-end reads. Samples run in parallel
+  across the nodes of the compute cluster.
+
+inputs:
+  reads:
+    type: uri_folder
+    mode: ro_mount
+    description: Folder of FASTQ files.
+  index:
+    type: uri_folder
+    mode: download  # every node gets a local copy of the index once
+    description: Folder holding one BWA index, as written by the bwa_index component.
+  threads:
+    type: integer
+    default: 0
+    description: Threads per sample for bwa and samtools. 0 uses all CPUs of the node.
+
+outputs:
+  alignments:
+    type: uri_folder
+    description: <sample>.bam, <sample>.bam.bai and <sample>.flagstat.txt for every sample.
+  manifest:
+    type: uri_file
+    description: One tab-separated row per input file saying what was done with it.
+
+input_data: ${{inputs.reads}}
+mini_batch_size: "1"            # one file per mini-batch, so one sample at a time
+resources:
+  instance_count: 2             # nodes; override per pipeline
+max_concurrency_per_instance: 1 # one sample per node at a time, using all its CPUs
+mini_batch_error_threshold: 0   # fail the step if any sample still fails after its retries
+retry_settings:
+  max_retries: 2
+  timeout: 21600                # seconds allowed for one sample
+logging_level: INFO
+
+task:
+  type: run_function
+  code: ../src
+  entry_script: bwa_mem.py
+  environment: azureml:bwa:1
+  program_arguments: >-
+    --index ${{inputs.index}}
+    --output_folder ${{outputs.alignments}}
+    --threads ${{inputs.threads}}
+    --first_task_creation_timeout 1800
+    --progress_update_timeout 25200
+    --copy_logs_to_parent True
+  append_row_to: ${{outputs.manifest}}
